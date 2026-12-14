@@ -14,8 +14,8 @@ File: [`workflows/job-application-updates.json`](workflows/job-application-updat
 ### 2. Job Search & Tailoring
 File: [`workflows/job-search-and-tailoring.json`](workflows/job-search-and-tailoring.json)
 
-Daily at 12:00 London time:
-- scrapes LinkedIn internship postings (via Apify)
+Daily at 9:00AM New York time:
+- scrapes LinkedIn internship postings (via Apify API)
 - skips jobs already in the tracker
 - filters for Summer 2027 software engineering internships
 - ranks by company and location and keeps the top 20
