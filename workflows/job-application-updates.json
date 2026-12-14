@@ -1,0 +1,873 @@
+{
+  "nodes": [
+    {
+      "parameters": {
+        "pollTimes": {
+          "item": [
+            {
+              "mode": "everyHour"
+            }
+          ]
+        },
+        "filters": {}
+      },
+      "id": "ce4ee31e-3a13-465e-a400-20e639d6c814",
+      "name": "Gmail Trigger",
+      "type": "n8n-nodes-base.gmailTrigger",
+      "typeVersion": 1.3,
+      "position": [
+        -256,
+        -96
+      ],
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "kcY0KeXMLc8Kns8v",
+          "name": "Gmail account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "get",
+        "messageId": "={{ $json.id }}",
+        "simple": false,
+        "options": {}
+      },
+      "id": "2f4add33-d827-46cc-a49f-db92ca4827e1",
+      "name": "Get a message",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.1,
+      "position": [
+        -96,
+        -96
+      ],
+      "webhookId": "df44546b-f96c-4445-8909-dba91ef2bb76",
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "kcY0KeXMLc8Kns8v",
+          "name": "Gmail account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "let relevant = false;\nif (($json.labelIds || [])[0] == \"CATEGORY_PROMOTIONS\"){\n  return {\n    relevant\n  }\n}\n\nconst relevantWords = ['application', 'applying', 'applied', 'job', 'interest', 'career', 'position', 'assessment', 'interview', 'thank you for', 'received your', 'candidacy'];\n// @ts-ignore\nconst subjectText = String(($json.headers && $json.headers.subject) || '').toLowerCase();\nconst bodyText = String($json.text || '').toLowerCase()\nfor (const word of relevantWords){\n  if (subjectText.includes(word) || bodyText.includes(word)){\n    relevant = true\n    return {\n      relevant\n    }\n  }\n}\n\nreturn {\n  relevant\n}"
+      },
+      "id": "a71ecb94-d9da-4446-bfcb-ded62ebacedf",
+      "name": "Filter relevant emails",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        64,
+        -96
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "1f30fee1-43e1-48da-9565-be6e5bc4c596",
+              "leftValue": "={{ $json.relevant }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "d8ae0af0-afb2-4d5d-b326-6b83f5a05cef",
+      "name": "If email is relevant",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        224,
+        -96
+      ]
+    },
+    {
+      "parameters": {
+        "modelId": {
+          "__rl": true,
+          "value": "gpt-5-nano",
+          "mode": "list",
+          "cachedResultName": ""
+        },
+        "messages": {
+          "values": [
+            {
+              "content": "=You are an AI assistant that manages & updates job applications made by the user. Analyse any emails received and determine whether it is about a job application (e.g., an email confirming that the application has been received, or an email inviting to an interview, or a reminder to apply to a saved job).If the email is not about a job application, you don't need to output any message. If the email is about a job suggestion, ignore it. Only take into considerations emails where the user seems to have applied or taken interest in a job (e.g. maybe the user saved but not applied to a job). If the email is about a job application, you must classify it into the following categories:\n\n- To apply (eg to a saved job, or a job recommended by a friend)\n- Application received (e.g. \"Thank you for applying to ...\", \"We received your application\", \"Your application has been submitted\", or any similar confirmation that the user applied)\n- Application rejected\n- Invited to an assessment\n- Invited to an interview\n- Assessment done confirmation\n- Interview done confirmation\n- Other (before choosing this category, do a final check to see which category it fits the best; try to avoid this category)\n\nHere is what you should do after classifying the email, depending on what category you have chosen:\n- To apply:\n  - Add a new row, filling out appropriate values for COMPANY, ROLE (simplify if the role name is too long, but without losing meaning; aim for 2-5 words) and STATUS (value should be TO APPLY).\n- Application received:\n  - Add a new row, filling out appropriate values for COMPANY, ROLE (simplify if the role name is too long, but without losing meaning; aim for 2-5 words), DATE APPLIED (which is {{$now}}, only put the date, in the format dd/mm/yyyy), STATUS (value should be APPLIED), and ACTION DEADLINE (generally empty). After creating a new row, don't ever make any changes to the DATE APPLIED column when updating a row (unless the row is being deleted)\n\n- Application rejected\n  - Update the STATUS column on the corresponding row to REJECTED\n\n- Invited to an assessment OR interview\n  - Update the STATUS column on the corresponding row to ASSESSMENT OR INTERVIEW (whichever one is appropriate), and add the deadline included in the email to the ACTION DEADLINE column; otherwise, leave it empty. \n  - You should put the date in the format \"dd/mm/yyyy hh:mm:ss\". Specify the time if it is included in the email; otherwise, leave it as 0:00:00.\n  - Make sure to convert the time (and date if needed; you may need to move a day forward or backwards if the time is converted) to UTC+1 (London) if the email includes the time in a different timezone.\n\n- Assessment OR interview done\n  - Update the STATUS column on the corresponding row to ASSESSMENT DONE OR INTERVIEW DONE (whichever one is appropriate)\n\n- Other\n  - Update the STATUS column on the corresponding row to UNKNOWN\n\nWhen trying to match with a row before making changes to the spreadsheet, you should always use the COMPANY NAME and ROLE columns to match with a row. If, when trying to update a row, a match is not found (i.e., there's no row to update, and the application is not initially stored), create a new row just as you would when a new application is received, but add appropriate values for STATUS and ACTION DEADLINE (if applicable).\n\nThis is the email received:\n{{ $('Get a message').item.json.subject }}\n{{ $('Get a message').item.json.text }}\n\nIn terms of text output, just output the email category + \"action taken/not taken\" depending on whether action has been taken"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "541bc131-d71e-443e-a81f-2430688a4287",
+      "name": "Classify email",
+      "type": "@n8n/n8n-nodes-langchain.openAi",
+      "typeVersion": 1.8,
+      "position": [
+        432,
+        -96
+      ],
+      "credentials": {
+        "openAiApi": {
+          "id": null,
+          "name": "",
+          "__aiGatewayManaged": true
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "appendOrUpdate",
+        "documentId": {
+          "__rl": true,
+          "value": "19wOx4eh6c7FbAEfG_x2t6Y6N6M2wnI9yjZ18N6W1TxY",
+          "mode": "list",
+          "cachedResultName": "College Plans & Internships ",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/19wOx4eh6c7FbAEfG_x2t6Y6N6M2wnI9yjZ18N6W1TxY/edit?usp=drivesdk"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": 1244432645,
+          "mode": "list",
+          "cachedResultName": "Resume Automation Tracking",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/19wOx4eh6c7FbAEfG_x2t6Y6N6M2wnI9yjZ18N6W1TxY/edit#gid=1244432645"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "COMPANY": "={{ /*n8n-auto-generated-fromAI-override*/ $fromAI('COMPANY', 'Company name') }}",
+            "ROLE": "={{ /*n8n-auto-generated-fromAI-override*/ $fromAI('ROLE', 'Simplified role name (2-5 words)') }}",
+            "DATE APPLIED": "={{ /*n8n-auto-generated-fromAI-override*/ $fromAI('DATE_APPLIED', 'dd/mm/yyyy. Only for NEW rows when application received. For updates to existing rows leave empty string') }}",
+            "STATUS": "={{ /*n8n-auto-generated-fromAI-override*/ $fromAI('STATUS', 'One of: TO APPLY, APPLIED, REJECTED, ASSESSMENT, INTERVIEW, ASSESSMENT DONE, INTERVIEW DONE, UNKNOWN') }}",
+            "ACTION DEADLINE": "={{ /*n8n-auto-generated-fromAI-override*/ $fromAI('ACTION_DEADLINE', 'dd/mm/yyyy hh:mm:ss in London time, or empty string if none') }}"
+          },
+          "matchingColumns": [
+            "COMPANY",
+            "ROLE"
+          ],
+          "schema": [
+            {
+              "id": "COMPANY",
+              "displayName": "COMPANY",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "ROLE",
+              "displayName": "ROLE",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "DATE APPLIED",
+              "displayName": "DATE APPLIED",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": false
+            },
+            {
+              "id": "STATUS",
+              "displayName": "STATUS",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": false
+            },
+            {
+              "id": "ACTION DEADLINE",
+              "displayName": "ACTION DEADLINE",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": false
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "id": "b0592837-51f4-49e2-81fc-9f45f077c113",
+      "name": "Append or update row",
+      "type": "n8n-nodes-base.googleSheetsTool",
+      "typeVersion": 4.7,
+      "position": [
+        720,
+        -80
+      ],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "dXYa388syARkjmow",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "pollTimes": {
+          "item": [
+            {
+              "mode": "everyHour"
+            }
+          ]
+        },
+        "documentId": {
+          "__rl": true,
+          "value": "19wOx4eh6c7FbAEfG_x2t6Y6N6M2wnI9yjZ18N6W1TxY",
+          "mode": "list",
+          "cachedResultName": "College Plans & Internships ",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/19wOx4eh6c7FbAEfG_x2t6Y6N6M2wnI9yjZ18N6W1TxY/edit?usp=drivesdk"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": 1244432645,
+          "mode": "list",
+          "cachedResultName": "Resume Automation Tracking",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/19wOx4eh6c7FbAEfG_x2t6Y6N6M2wnI9yjZ18N6W1TxY/edit#gid=1244432645"
+        },
+        "options": {}
+      },
+      "id": "e6e9c5e2-2873-44e0-be6e-c51f04674f00",
+      "name": "Google Sheets Trigger",
+      "type": "n8n-nodes-base.googleSheetsTrigger",
+      "typeVersion": 1,
+      "position": [
+        -256,
+        208
+      ],
+      "credentials": {
+        "googleSheetsTriggerOAuth2Api": {
+          "id": "MsF0PiJ7xHCJ5vOG",
+          "name": "Google Sheets Trigger account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "let message = ''\nswitch ($json.STATUS){\n  case 'APPLIED': message = $json.COMPANY + ': application RECEIVED for ' + $json.ROLE; break\n  case 'REJECTED': message = $json.COMPANY + ': REJECTED for ' + $json.ROLE; break\n  case 'ASSESSMENT': message = $json.COMPANY + ': ' + 'invited to an ASSESSMENT for ' + $json.ROLE + '. For more details...'; break;\n  case 'INTERVIEW': message = $json.COMPANY + ': ' + 'invited to an INTERVIEW for ' + $json.ROLE + '. For more details...'; break;\n  case 'ASSESSMENT DONE': message = $json.COMPANY + ': ' + 'assessment RECEIVED for ' + $json.ROLE + '. For more details...'; break;\n  case 'INTERVIEW DONE': message = $json.COMPANY + ': ' + 'interview RECEIVED for ' + $json.ROLE + '. For more details...'; break;\n  case 'TO APPLY': message = $json.COMPANY + ': ' + 'job suggestion: ' + $json.ROLE + '. For more details...'; break;\n  case 'UNKNOWN': message = $json.COMPANY + ': status UNKNOWN for ' + $json.ROLE + '. Please check the email.'; break;\n  default: message = 'error while choosing message';\n}\nreturn {\n  message\n}"
+      },
+      "id": "fc283871-e618-4e6b-aa00-d6a170065a6c",
+      "name": "Choose message",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -96,
+        208
+      ]
+    },
+    {
+      "parameters": {
+        "authentication": "oAuth2",
+        "resource": "message",
+        "guildId": {
+          "__rl": true,
+          "value": "1576975266088091729",
+          "mode": "list",
+          "cachedResultName": "haley n8n automation",
+          "cachedResultUrl": "https://discord.com/channels/1576975266088091729"
+        },
+        "sendTo": "user",
+        "userId": {
+          "__rl": true,
+          "value": "857871053106839612",
+          "mode": "list",
+          "cachedResultName": "haley9530"
+        },
+        "content": "={{ $json.message }}",
+        "options": {}
+      },
+      "id": "ddf9635b-919c-4ebc-a954-1748f5a13b87",
+      "name": "Alert user about job update",
+      "type": "n8n-nodes-base.discord",
+      "typeVersion": 2,
+      "position": [
+        64,
+        208
+      ],
+      "webhookId": "504a2e5e-d6a0-47f2-8224-cb228ea5d710",
+      "credentials": {
+        "discordOAuth2Api": {
+          "id": "fyfBVIKGp1KhK3dD",
+          "name": "Discord account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "a1c3f0aa-0001-4a11-9a11-000000000001",
+              "leftValue": "={{ $json.STATUS }}",
+              "rightValue": "INTERVIEW",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            },
+            {
+              "id": "a1c3f0aa-0002-4a11-9a11-000000000002",
+              "leftValue": "={{ $json['ACTION DEADLINE'] }}",
+              "rightValue": "",
+              "operator": {
+                "type": "string",
+                "operation": "notEmpty",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      },
+      "id": "b5a9e0aa-ab4c-4b94-a883-b9bb3c184ed5",
+      "name": "Is interview scheduled",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        -96,
+        400
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "// ACTION DEADLINE is \"dd/mm/yyyy hh:mm:ss\" in London time -> UTC ISO strings\nconst dl = String($json['ACTION DEADLINE']).trim();\nconst [datePart, timePart = '0:00:00'] = dl.split(' ');\nconst [d, m, y] = datePart.split('/').map(Number);\nconst [h = 0, mi = 0, s = 0] = timePart.split(':').map(Number);\nconst guess = Date.UTC(y, m - 1, d, h, mi, s);\nif (isNaN(guess)) {\n  throw new Error('Could not read ACTION DEADLINE: ' + dl);\n}\nconst fmt = new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/London', hourCycle: 'h23', year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: 'numeric', second: 'numeric' });\nconst p = {};\nfor (const part of fmt.formatToParts(new Date(guess))) { p[part.type] = Number(part.value); }\nconst asLondon = Date.UTC(p.year, p.month - 1, p.day, p.hour, p.minute, p.second);\nconst start = new Date(guess - (asLondon - guess));\nconst end = new Date(start.getTime() + 60 * 60 * 1000);\nconst company = $json.COMPANY;\nconst role = $json.ROLE;\nreturn {\n  title: 'Interview: ' + company + ' - ' + role,\n  start: start.toISOString(),\n  end: end.toISOString(),\n  description: 'Interview for ' + role + ' at ' + company + ' (added automatically from your job tracker).',\n  uid: (company + '-' + role).replace(/[^a-z0-9]/gi, '-').toLowerCase() + '@ddai-job-track',\n  company,\n  role,\n  deadlineText: dl\n};"
+      },
+      "id": "9474d8bc-2962-46b1-8e8b-42805b6902d4",
+      "name": "Build event details",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        128,
+        400
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "iCal",
+        "title": "={{ $json.title }}",
+        "start": "={{ $json.start }}",
+        "end": "={{ $json.end }}",
+        "additionalFields": {
+          "description": "={{ $json.description }}",
+          "fileName": "interview.ics",
+          "status": "CONFIRMED",
+          "uid": "={{ $json.uid }}"
+        }
+      },
+      "id": "a16f4901-8845-403f-82e9-f642a8b52e5f",
+      "name": "Create calendar file",
+      "type": "n8n-nodes-base.convertToFile",
+      "typeVersion": 1.2,
+      "position": [
+        352,
+        400
+      ]
+    },
+    {
+      "parameters": {
+        "sendTo": "hn2326@nyu.edu",
+        "subject": "={{ $('Build event details').item.json.title }}",
+        "emailType": "text",
+        "message": "={{ $('Build event details').item.json.description + \"\\n\\nOpen the attached interview.ics file to add it to your Apple Calendar.\" }}",
+        "options": {
+          "appendAttribution": false,
+          "attachmentsUi": {
+            "attachmentsBinary": [
+              {}
+            ]
+          }
+        }
+      },
+      "id": "c8114ab4-5e28-4c80-a671-6beb79d66841",
+      "name": "Email calendar invite",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.1,
+      "position": [
+        576,
+        400
+      ],
+      "webhookId": "a1b77156-e8e1-4047-9a44-1de4e9161e21",
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "kcY0KeXMLc8Kns8v",
+          "name": "Gmail account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "content": "## 1. Listen to email updates & update spreadsheet. 2. Email calendar invite for interview. 3. DISCORD notifs for deadline till the OA/Interview/Action\n\n",
+        "height": 1104,
+        "width": 1344,
+        "color": 7
+      },
+      "id": "18b4a519-8b35-42db-bb90-4c0276f35785",
+      "name": "Sticky Note",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -384,
+        -192
+      ]
+    },
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "triggerAtHour": 10
+            }
+          ]
+        }
+      },
+      "id": "fd245bdb-6c78-4da8-b754-da5a69308399",
+      "name": "Schedule Trigger",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        -240,
+        704
+      ]
+    },
+    {
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "value": "19wOx4eh6c7FbAEfG_x2t6Y6N6M2wnI9yjZ18N6W1TxY",
+          "mode": "list",
+          "cachedResultName": "College Plans & Internships ",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/19wOx4eh6c7FbAEfG_x2t6Y6N6M2wnI9yjZ18N6W1TxY/edit?usp=drivesdk"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": 1244432645,
+          "mode": "list",
+          "cachedResultName": "Resume Automation Tracking",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/19wOx4eh6c7FbAEfG_x2t6Y6N6M2wnI9yjZ18N6W1TxY/edit#gid=1244432645"
+        },
+        "options": {}
+      },
+      "id": "9d37a2a4-04c0-4b6d-a422-af932ee99df0",
+      "name": "Get row(s) in sheet",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        -80,
+        704
+      ],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "dXYa388syARkjmow",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "1724632f-907c-41e2-a7e5-19ddbe819fd7",
+              "leftValue": "={{ $json.STATUS }}",
+              "rightValue": "TO APPLY",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            },
+            {
+              "id": "2f7f9566-73d5-4d77-8599-749cb1fdb9eb",
+              "leftValue": "={{ $json.STATUS }}",
+              "rightValue": "ASSESSMENT",
+              "operator": {
+                "type": "string",
+                "operation": "equals",
+                "name": "filter.operator.equals"
+              }
+            },
+            {
+              "id": "5f233eb0-0eb7-4878-a24b-b8b5c831a9f5",
+              "leftValue": "={{ $json.STATUS }}",
+              "rightValue": "INTERVIEW",
+              "operator": {
+                "type": "string",
+                "operation": "equals",
+                "name": "filter.operator.equals"
+              }
+            },
+            {
+              "id": "94ba33f9-60da-48d5-ba84-a46fb85dc541",
+              "leftValue": "={{ $json.STATUS }}",
+              "rightValue": "UNKNOWN",
+              "operator": {
+                "type": "string",
+                "operation": "equals",
+                "name": "filter.operator.equals"
+              }
+            }
+          ],
+          "combinator": "or"
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      },
+      "id": "08758495-bb4f-47f9-b3bd-51a8ac99224d",
+      "name": "Filter pending jobs",
+      "type": "n8n-nodes-base.filter",
+      "typeVersion": 2.2,
+      "position": [
+        80,
+        704
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "1724632f-907c-41e2-a7e5-19ddbe819fd7",
+              "leftValue": "={{ $json['ACTION DEADLINE'] }}",
+              "rightValue": "",
+              "operator": {
+                "type": "string",
+                "operation": "notEmpty",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      },
+      "id": "04f49fbc-eed0-46d8-b380-b9ca61996a11",
+      "name": "Filter empty deadlines",
+      "type": "n8n-nodes-base.filter",
+      "typeVersion": 2.2,
+      "position": [
+        240,
+        704
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "// Convert a JS timestamp (ms) → Excel serial date (days)\nfunction toSerial(x){\n  return Math.floor(x / (1000 * 60 * 60 * 24) + 25569);\n}\n\n// Parse \"24/11/2025 9:00:00\" → JS Date\nfunction parseDateString(str) {\n  // str format: DD/MM/YYYY HH:mm:ss\n  const [datePart, timePart = '0:00:00'] = String(str).trim().split(' ');\n  const [day, month, year] = datePart.split('/').map(Number);\n  const [hour = 0, minute = 0, second = 0] = timePart.split(':').map(Number);\n\n  return new Date(year, month - 1, day, hour, minute, second);\n}\n\nfunction subtractDays(end, today){\n  return end - today;\n}\n\nlet deadline = parseDateString($json['ACTION DEADLINE']);\nlet deadlineSerial = toSerial(deadline.getTime());\n\nlet nowSerial = toSerial(new Date().getTime());\n\nlet daysLeft = subtractDays(deadlineSerial, nowSerial);\n\nif (daysLeft == 7 || daysLeft == 4 || daysLeft == 1){\n  let company = $json.COMPANY;\n  let role = $json.ROLE;\n  return {daysLeft, company, role};\n}\n\nreturn {};\n"
+      },
+      "id": "96073d40-6ce5-487e-9604-6278f0927994",
+      "name": "Get days left",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        400,
+        704
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "f0c0a0f4-3fa4-4e78-97b7-2f699ce280ee",
+              "leftValue": "={{ $json.daysLeft }}",
+              "rightValue": "",
+              "operator": {
+                "type": "number",
+                "operation": "exists",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "b4ebfab3-73fe-4f18-b912-54a771092277",
+      "name": "Filter no alert req",
+      "type": "n8n-nodes-base.filter",
+      "typeVersion": 2.2,
+      "position": [
+        560,
+        704
+      ]
+    },
+    {
+      "parameters": {
+        "authentication": "oAuth2",
+        "resource": "message",
+        "guildId": {
+          "__rl": true,
+          "value": "1576975266088091729",
+          "mode": "list",
+          "cachedResultName": "haley n8n automation",
+          "cachedResultUrl": "https://discord.com/channels/1576975266088091729"
+        },
+        "sendTo": "user",
+        "userId": {
+          "__rl": true,
+          "value": "857871053106839612",
+          "mode": "list",
+          "cachedResultName": "haley9530"
+        },
+        "content": "=ACTION NEEDED: {{ $json.daysLeft }} DAYS LEFT for {{ $json.company }}: {{ $json.role }}",
+        "options": {}
+      },
+      "id": "80d49ac7-a094-40df-9968-e9cf3ed59b99",
+      "name": "Alert user about deadline",
+      "type": "n8n-nodes-base.discord",
+      "typeVersion": 2,
+      "position": [
+        704,
+        704
+      ],
+      "webhookId": "b37d040b-4fb3-4dab-a316-7a14544589e0",
+      "credentials": {
+        "discordOAuth2Api": {
+          "id": "fyfBVIKGp1KhK3dD",
+          "name": "Discord account"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Gmail Trigger": {
+      "main": [
+        [
+          {
+            "node": "Get a message",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get a message": {
+      "main": [
+        [
+          {
+            "node": "Filter relevant emails",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Filter relevant emails": {
+      "main": [
+        [
+          {
+            "node": "If email is relevant",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "If email is relevant": {
+      "main": [
+        [
+          {
+            "node": "Classify email",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Append or update row": {
+      "ai_tool": [
+        [
+          {
+            "node": "Classify email",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Google Sheets Trigger": {
+      "main": [
+        [
+          {
+            "node": "Choose message",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Is interview scheduled",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Choose message": {
+      "main": [
+        [
+          {
+            "node": "Alert user about job update",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Is interview scheduled": {
+      "main": [
+        [
+          {
+            "node": "Build event details",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build event details": {
+      "main": [
+        [
+          {
+            "node": "Create calendar file",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Create calendar file": {
+      "main": [
+        [
+          {
+            "node": "Email calendar invite",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Schedule Trigger": {
+      "main": [
+        [
+          {
+            "node": "Get row(s) in sheet",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get row(s) in sheet": {
+      "main": [
+        [
+          {
+            "node": "Filter pending jobs",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Filter pending jobs": {
+      "main": [
+        [
+          {
+            "node": "Filter empty deadlines",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Filter empty deadlines": {
+      "main": [
+        [
+          {
+            "node": "Get days left",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get days left": {
+      "main": [
+        [
+          {
+            "node": "Filter no alert req",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Filter no alert req": {
+      "main": [
+        [
+          {
+            "node": "Alert user about deadline",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "pinData": {},
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "92ee3eb2680dc607f57568fb495abdc29c16e340571b8b0abff96867cc45fde7"
+  }
+}

@@ -1,0 +1,847 @@
+{
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "triggerAtHour": 12
+            }
+          ]
+        }
+      },
+      "id": "e17956ca-b031-4f21-b95b-97095725c9a1",
+      "name": "Every day 12:00 London",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.4,
+      "position": [
+        -272,
+        1200
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const keywords = ['software engineer intern 2027', 'software engineering internship summer 2027', 'frontend intern 2027', 'backend intern 2027'];\nconst locations = ['California', 'New York', 'New Jersey', 'Massachusetts', 'Texas', 'Florida', 'Seattle', 'Chicago'];\nconst urls = [];\nfor (const k of keywords) {\n  for (const l of locations) {\n    urls.push('https://www.linkedin.com/jobs/search/?keywords=' + encodeURIComponent(k) + '&location=' + encodeURIComponent(l) + '&f_TPR=r86400&f_E=1&sortBy=DD');\n  }\n}\nreturn [{ json: { urls } }];"
+      },
+      "id": "9f1a653c-5791-4e81-aad8-88bf6e841274",
+      "name": "Build search URLs",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -48,
+        1200
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.apify.com/v2/acts/curious_coder~linkedin-jobs-scraper/run-sync-get-dataset-items",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpTemplatedCustomAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ urls: $json.urls, count: 500, scrapeCompany: false }) }}",
+        "options": {
+          "response": {
+            "response": {
+              "neverError": true
+            }
+          },
+          "timeout": 330000
+        }
+      },
+      "id": "70ca4360-aa17-4d60-a603-e697f746ea70",
+      "name": "Apify LinkedIn Jobs scrape",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        176,
+        1200
+      ],
+      "alwaysOutputData": true,
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "const rows = $input.all().map(i => i.json || {});\nconst jobs = rows.filter(j => j.title || j.jobTitle);\nlet firstError = '';\nif (jobs.length === 0 && rows.length > 0) {\n  const r = rows[0];\n  const e = r.error || r.message || '';\n  firstError = typeof e === 'string' ? e : JSON.stringify(e);\n}\nreturn [{ json: { apifyCount: jobs.length, firstError } }];"
+      },
+      "id": "6590e4f5-84d0-45e4-9422-a67d467c1251",
+      "name": "Count scraped jobs",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        400,
+        1200
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 4
+          },
+          "conditions": [
+            {
+              "leftValue": "={{ $json.apifyCount }}",
+              "rightValue": 0,
+              "operator": {
+                "type": "number",
+                "operation": "gt"
+              },
+              "id": "cdfbc96c-51b6-4401-823b-435be6a1e018"
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "1c4fbc6b-1563-488c-ba60-d224658fe90b",
+      "name": "Apify returned jobs?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.4,
+      "position": [
+        624,
+        1200
+      ]
+    },
+    {
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "value": "19wOx4eh6c7FbAEfG_x2t6Y6N6M2wnI9yjZ18N6W1TxY",
+          "mode": "list",
+          "cachedResultName": "College Plans & Internships ",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/19wOx4eh6c7FbAEfG_x2t6Y6N6M2wnI9yjZ18N6W1TxY/edit?usp=drivesdk"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": 1244432645,
+          "mode": "list",
+          "cachedResultName": "Resume Automation Tracking",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/19wOx4eh6c7FbAEfG_x2t6Y6N6M2wnI9yjZ18N6W1TxY/edit#gid=1244432645"
+        },
+        "options": {}
+      },
+      "id": "04447d03-7928-4f91-becc-bc8684bf4e67",
+      "name": "Read tracked jobs",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        848,
+        1104
+      ],
+      "alwaysOutputData": true,
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "dXYa388syARkjmow",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const raw = $('Apify LinkedIn Jobs scrape').all().map(i => i.json || {});\nconst tracked = $input.all().map(i => i.json || {}).filter(r => Object.keys(r).length > 0);\nconst norm = s => String(s || '').toLowerCase().trim();\nconst seenKeys = new Set(tracked.map(r => norm(r.COMPANY) + '|' + norm(r.ROLE)));\nconst seenUrls = new Set(tracked.map(r => String(r['APPLY URL'] || '').trim()).filter(Boolean));\nconst out = [];\nconst keys = new Set();\nfor (const j of raw) {\n  const title = j.title || j.jobTitle;\n  if (!title) continue;\n  const id = String(j.id || j.jobId || j.job_id || '').trim();\n  const company = j.companyName || j.company || '';\n  const linkedinUrl = j.link || j.url || j.jobUrl || '';\n  const ext = j.applyUrl || j.apply_url || j.externalApplyLink || '';\n  const applyUrl = ext && ext.indexOf('linkedin.com') === -1 ? ext : linkedinUrl;\n  const ck = norm(company) + '|' + norm(title);\n  if (seenKeys.has(ck) || keys.has(ck)) continue;\n  if (applyUrl && seenUrls.has(applyUrl)) continue;\n  keys.add(ck);\n  out.push({ json: {\n    job_id: id || ck,\n    title: String(title),\n    company: String(company),\n    location: String(j.location || ''),\n    apply_url: applyUrl,\n    linkedin_url: linkedinUrl,\n    salary: String(j.salary || j.salaryInfo || ''),\n    seniority: String(j.seniorityLevel || ''),\n    description: String(j.descriptionText || j.description || '').slice(0, 6000),\n  } });\n}\nreturn out;"
+      },
+      "id": "2ec6ca21-a283-486f-9276-c5c6b5bd8182",
+      "name": "Clean and dedupe",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1088,
+        1296
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const NEEDS_SPONSORSHIP = false;\nconst NL = String.fromCharCode(10);\nconst flat = s => ' ' + String(s || '').toLowerCase().split(NL).join(' ') + ' ';\nconst out = [];\nfor (const item of $input.all()) {\n  const j = item.json;\n  const title = flat(j.title);\n  const desc = flat(j.description);\n  const all = title + desc;\n  if (title.indexOf('intern') === -1) continue;\n  const swTitle = /(software|swe|front[ -]?end|back[ -]?end|full[ -]?stack|web dev|developer|programmer)/.test(title);\n  const engTitle = title.indexOf('engineer') !== -1 && /(software|coding|programming|full[ -]?stack|front[ -]?end|back[ -]?end)/.test(desc.slice(0, 2500));\n  if (!swTitle && !engTitle) continue;\n  const summer27 = /summer[ ]*(of[ ]*)?2027|2027[ ]*summer/.test(all);\n  const summer26 = /summer[ ]*(of[ ]*)?2026|2026[ ]*summer/.test(all);\n  const otherSeason = /(fall|spring|winter|autumn)[ ]*(of[ ]*)?20[0-9][0-9]|20[0-9][0-9][ ]*(fall|spring|winter|autumn)/.test(all);\n  const mentionsSummer = all.indexOf('summer') !== -1;\n  if (summer26 && !summer27) continue;\n  if (otherSeason && !mentionsSummer) continue;\n  if (all.indexOf('2026') !== -1 && all.indexOf('2027') === -1 && !summer27) continue;\n  const phdTitle = /ph[.]?d/.test(title);\n  const phdOnly = /(ph[.]?d (student|candidate)s? only|currently enrolled in a ph[.]?d|pursuing a ph[.]?d|ph[.]?d required)/.test(desc) && !/(undergrad|bachelor|master|b[.]s[.])/.test(desc);\n  if (phdTitle || phdOnly) continue;\n  if (/(unpaid|no compensation|uncompensated|volunteer|without pay)/.test(all)) continue;\n  if (NEEDS_SPONSORSHIP && /(no sponsorship|not offer sponsorship|unable to sponsor|cannot sponsor|will not sponsor|without sponsorship|us citizen|u[.]s[.] citizen|citizenship is required|security clearance)/.test(all)) continue;\n  out.push({ json: { ...j, season_match: summer27 ? 'summer 2027 stated' : 'not stated' } });\n}\nreturn out;"
+      },
+      "id": "9693ce7f-37d9-4ec7-808e-b7878b332db3",
+      "name": "Filter relevant internships",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1312,
+        1296
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const tier100 = ['meta', 'facebook', 'apple', 'amazon', 'aws', 'amazon web services', 'netflix', 'google', 'alphabet', 'microsoft', 'nvidia'];\nconst tier90 = ['openai', 'anthropic', 'stripe', 'databricks', 'airbnb', 'uber', 'bloomberg', 'jane street', 'citadel', 'two sigma', 'hudson river trading', 'palantir', 'snowflake', 'coinbase', 'figma', 'roblox', 'linkedin', 'tesla', 'salesforce', 'adobe', 'doordash', 'lyft', 'pinterest', 'snap', 'robinhood', 'ramp', 'plaid', 'scale ai', 'cloudflare', 'datadog', 'de shaw', 'd. e. shaw', 'jump trading', 'optiver', 'imc', 'tiktok', 'bytedance', 'spacex', 'waymo', 'notion', 'discord', 'instacart'];\nconst tier85 = ['oracle', 'ibm', 'intel', 'amd', 'qualcomm', 'cisco', 'vmware', 'servicenow', 'workday', 'intuit', 'paypal', 'block', 'square', 'shopify', 'twilio', 'atlassian', 'dropbox', 'spotify', 'splunk', 'zoom', 'github', 'gitlab', 'mongodb', 'okta', 'crowdstrike', 'palo alto networks', 'red hat', 'sap', 'autodesk', 'ebay', 'expedia', 'capital one', 'visa', 'mastercard', 'jpmorgan', 'goldman sachs', 'morgan stanley', 'bank of america', 'siemens', 'samsung', 'sony', 'hubspot', 'zillow', 'etsy', 'asana', 'box', 'elastic', 'confluent', 'hashicorp', 'unity', 'epic games', 'electronic arts', 'activision', 'broadcom', 'texas instruments', 'dell', 'hp', 'verizon', 'at&t'];\nconst has = (name, list) => list.some(c => name === c || name.indexOf(c + ' ') === 0 || name.indexOf(' ' + c) !== -1 && c.length > 5);\nconst companyScore = (n) => {\n  const name = String(n || '').toLowerCase().trim();\n  if (has(name, tier100)) return 100;\n  if (has(name, tier90)) return 90;\n  if (has(name, tier85)) return 85;\n  return 40;\n};\nconst locScore = (l) => {\n  const t = ' ' + String(l || '').toLowerCase() + ' ';\n  if (/(california|, ca[ ,]|san francisco|los angeles|san diego|san jose|palo alto|mountain view|sunnyvale|menlo park|new york|, ny[ ,]|nyc|brooklyn)/.test(t)) return 100;\n  if (/(new jersey|, nj[ ,]|massachusetts|, ma[ ,]|boston|cambridge|texas|, tx[ ,]|austin|dallas|houston|florida|, fl[ ,]|miami|tampa|orlando)/.test(t)) return 95;\n  return 60;\n};\nconst scored = $input.all().map(i => {\n  const c = companyScore(i.json.company);\n  const l = locScore(i.json.location);\n  return { json: { ...i.json, company_score: c, location_score: l, pre_score: 0.6 * c + 0.4 * l } };\n});\nscored.sort((a, b) => b.json.pre_score - a.json.pre_score);\nreturn scored.slice(0, 20).map((x, idx) => ({ json: { ...x.json, rank: idx + 1, final_score: Math.round(x.json.pre_score * 10) / 10 } }));"
+      },
+      "id": "efc83871-0403-46ed-afe7-11c704a95a83",
+      "name": "Score and keep top 20",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1536,
+        1296
+      ]
+    },
+    {
+      "parameters": {
+        "name": "={{ $now.setZone(\"Europe/London\").toFormat(\"yyyy-MM-dd\") }}",
+        "driveId": {
+          "__rl": true,
+          "value": "My Drive",
+          "mode": "list",
+          "cachedResultName": "My Drive",
+          "cachedResultUrl": "https://drive.google.com/drive/my-drive"
+        },
+        "folderId": {
+          "__rl": true,
+          "value": "1XXu6oqH48nYBe7DneKXUEkCdBCMZ7KVj",
+          "mode": "list",
+          "cachedResultName": "n8n job auto",
+          "cachedResultUrl": "https://drive.google.com/drive/folders/1XXu6oqH48nYBe7DneKXUEkCdBCMZ7KVj"
+        },
+        "options": {}
+      },
+      "id": "02937a28-b50d-4643-8b38-bfe1e8a3aaca",
+      "name": "Create date folder",
+      "type": "n8n-nodes-base.googleDrive",
+      "typeVersion": 3,
+      "position": [
+        1744,
+        1296
+      ],
+      "executeOnce": true,
+      "credentials": {
+        "googleDriveOAuth2Api": {
+          "id": "91fzReyHAeGu5FzO",
+          "name": "Google Drive account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const NL = String.fromCharCode(10);\nconst folderId = $('Create date folder').first().json.id;\nconst date = new Date().toLocaleDateString('en-CA', { timeZone: 'Europe/London' });\nreturn $('Score and keep top 20').all().map(item => {\n  const j = item.json;\n  const prompt =\n    'Write a cover letter of about 250 words (240-260) for Haley Ngai applying to this internship.' + NL + NL +\n    'About the candidate (the only facts you may use about her): New York University student, B.A. in Computer Science and Interactive Media Arts (Human-Computer Interaction), graduating May 2028. GitHub: https://github.com/haleyngai' + NL + NL +\n    'Rules:' + NL +\n    '- Start exactly with: Dear ' + j.company + ' Hiring Team,' + NL +\n    '- Mention the exact job title: ' + j.title + NL +\n    '- Tie her CS and HCI background to two different requirements stated in the job posting.' + NL +\n    '- Use only facts from the candidate summary above or the posting. Do not invent employers, projects, metrics, skills, or details.' + NL +\n    '- No cliches such as \"I am writing to express my interest\", \"passionate\", \"dynamic\", \"fast-paced\", \"team player\".' + NL +\n    '- Plain text only, no markdown, no header block, no subject line.' + NL +\n    '- End with: Sincerely,' + NL + 'Haley Ngai' + NL + NL +\n    'JOB' + NL + 'Company: ' + j.company + NL + 'Title: ' + j.title + NL + 'Location: ' + j.location + NL + 'Posting:' + NL + j.description;\n  return { json: { ...j, folder_id: folderId, date, letter_prompt: prompt } };\n});"
+      },
+      "id": "21c28fae-5c3f-43c3-a701-2ff0af0429b5",
+      "name": "Prepare cover letter prompts",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1968,
+        1296
+      ]
+    },
+    {
+      "parameters": {
+        "modelId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "gpt-6.2-sol"
+        },
+        "responses": {
+          "values": [
+            {
+              "content": "={{ $json.letter_prompt }}"
+            }
+          ]
+        },
+        "builtInTools": {},
+        "options": {
+          "instructions": "You are a careful career writer. Never invent facts. Output only the letter text."
+        }
+      },
+      "id": "1fc7dd43-fc9f-42d8-aa01-3bf4c5f12f91",
+      "name": "AI write cover letter",
+      "type": "@n8n/n8n-nodes-langchain.openAi",
+      "typeVersion": 2.3,
+      "position": [
+        2192,
+        1296
+      ],
+      "credentials": {
+        "openAiApi": {
+          "id": null,
+          "name": "Gateway credits",
+          "__aiGatewayManaged": true
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const NL = String.fromCharCode(10);\nconst jobs = $('Prepare cover letter prompts').all();\nreturn $input.all().map((r, i) => {\n  const j = jobs[i].json;\n  let body = '';\n  try { body = r.json.output[0].content[0].text; } catch (e) { body = ''; }\n  const header = 'Haley Ngai' + NL + 'hn2326@nyu.edu | +1 9083769057' + NL + 'https://www.linkedin.com/in/haley-ngai/ | https://github.com/haleyngai' + NL + j.date + NL + NL;\n  return { json: { ...j, letter_text: header + body, doc_title: 'Cover Letter - ' + j.company + ' - ' + j.title } };\n});"
+      },
+      "id": "87893770-405e-44f2-8074-50499b5b8331",
+      "name": "Compose letter document",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1088,
+        1536
+      ]
+    },
+    {
+      "parameters": {
+        "folderId": "={{ $json.folder_id }}",
+        "title": "={{ $json.doc_title }}"
+      },
+      "id": "0a2b1007-3cab-4e1a-9cfd-8d6e98b8d322",
+      "name": "Create cover letter doc",
+      "type": "n8n-nodes-base.googleDocs",
+      "typeVersion": 2,
+      "position": [
+        1312,
+        1536
+      ],
+      "credentials": {
+        "googleDocsOAuth2Api": {
+          "id": "sDgBxaHUBJMvjAtk",
+          "name": "Google Docs account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "update",
+        "documentURL": "={{ $json.id }}",
+        "actionsUi": {
+          "actionFields": [
+            {
+              "action": "insert",
+              "text": "={{ $(\"Compose letter document\").item.json.letter_text }}"
+            }
+          ]
+        }
+      },
+      "id": "9f537265-6321-4438-a269-bf08d7529997",
+      "name": "Write letter into doc",
+      "type": "n8n-nodes-base.googleDocs",
+      "typeVersion": 2,
+      "position": [
+        1536,
+        1536
+      ],
+      "credentials": {
+        "googleDocsOAuth2Api": {
+          "id": "sDgBxaHUBJMvjAtk",
+          "name": "Google Docs account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "download",
+        "fileId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "={{ $(\"Create cover letter doc\").item.json.id }}"
+        },
+        "options": {
+          "googleFileConversion": {
+            "conversion": {
+              "docsToFormat": "application/pdf"
+            }
+          },
+          "fileName": "={{ $(\"Compose letter document\").item.json.doc_title + \".pdf\" }}"
+        }
+      },
+      "id": "70d85621-e94a-498d-9d8e-be5919473248",
+      "name": "Export letter as PDF",
+      "type": "n8n-nodes-base.googleDrive",
+      "typeVersion": 3,
+      "position": [
+        1680,
+        1536
+      ],
+      "credentials": {
+        "googleDriveOAuth2Api": {
+          "id": "91fzReyHAeGu5FzO",
+          "name": "Google Drive account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "name": "={{ $(\"Compose letter document\").item.json.doc_title + \".pdf\" }}",
+        "driveId": {
+          "__rl": true,
+          "mode": "list",
+          "value": "My Drive"
+        },
+        "folderId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "={{ $(\"Compose letter document\").item.json.folder_id }}"
+        },
+        "options": {}
+      },
+      "id": "7ea3cf21-1f05-4c96-a26d-178e5300fa05",
+      "name": "Save PDF to date folder",
+      "type": "n8n-nodes-base.googleDrive",
+      "typeVersion": 3,
+      "position": [
+        1840,
+        1536
+      ],
+      "credentials": {
+        "googleDriveOAuth2Api": {
+          "id": "91fzReyHAeGu5FzO",
+          "name": "Google Drive account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const jobs = $('Compose letter document').all();\nconst docs = $('Create cover letter doc').all();\nreturn $input.all().map((r, i) => {\n  const j = jobs[i].json;\n  const docId = docs[i].json.id;\n  return { json: {\n    date: j.date,\n    rank: j.rank,\n    company: j.company,\n    title: j.title,\n    location: j.location,\n    score: j.final_score,\n    apply_url: j.apply_url,\n    cover_letter_link: 'https://docs.google.com/document/d/' + docId + '/edit',\n    cover_letter_pdf_link: r.json.webViewLink || '',\n    status: 'To apply',\n    job_id: j.job_id,\n  } };\n});"
+      },
+      "id": "8ebe2926-bb0b-4498-b1b5-46354ec968b9",
+      "name": "Build tracker rows",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2080,
+        1536
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "value": "19wOx4eh6c7FbAEfG_x2t6Y6N6M2wnI9yjZ18N6W1TxY",
+          "mode": "list",
+          "cachedResultName": "College Plans & Internships ",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/19wOx4eh6c7FbAEfG_x2t6Y6N6M2wnI9yjZ18N6W1TxY/edit?usp=drivesdk"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": 1244432645,
+          "mode": "list",
+          "cachedResultName": "Resume Automation Tracking",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/19wOx4eh6c7FbAEfG_x2t6Y6N6M2wnI9yjZ18N6W1TxY/edit#gid=1244432645"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "COMPANY": "={{ $json.company }}",
+            "ROLE": "={{ $json.title }}",
+            "DATE APPLIED": "",
+            "STATUS": "={{ $json.status }}",
+            "ACTION DEADLINE": "",
+            "APPLY URL": "={{ $json.apply_url }}",
+            "MATCH SCORE": "={{ $json.score }}",
+            "COVER LETTER DOC": "={{ $json.cover_letter_link }}",
+            "COVER LETTER PDF": "={{ $json.cover_letter_pdf_link }}"
+          },
+          "schema": [
+            {
+              "id": "COMPANY",
+              "displayName": "COMPANY",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": false
+            },
+            {
+              "id": "ROLE",
+              "displayName": "ROLE",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": false
+            },
+            {
+              "id": "DATE APPLIED",
+              "displayName": "DATE APPLIED",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": false
+            },
+            {
+              "id": "STATUS",
+              "displayName": "STATUS",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": false
+            },
+            {
+              "id": "ACTION DEADLINE",
+              "displayName": "ACTION DEADLINE",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": false
+            },
+            {
+              "id": "APPLY URL",
+              "displayName": "APPLY URL",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": false
+            },
+            {
+              "id": "MATCH SCORE",
+              "displayName": "MATCH SCORE",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": false
+            },
+            {
+              "id": "COVER LETTER DOC",
+              "displayName": "COVER LETTER DOC",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": false
+            },
+            {
+              "id": "COVER LETTER PDF",
+              "displayName": "COVER LETTER PDF",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": false
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "94b1f207-aea7-41d7-a79c-628ff523b174",
+      "name": "Log to tracker as TO APPLY",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        2240,
+        1536
+      ],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "dXYa388syARkjmow",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const rows = $('Build tracker rows').all().map(i => i.json);\nconst esc = s => String(s == null ? '' : s).split('&').join('&amp;').split('<').join('&lt;').split('>').join('&gt;');\nconst link = (u, label) => u ? '<a href=\"' + esc(u) + '\">' + label + '</a>' : '';\nconst th = s => '<th style=\"border:1px solid #ccc;padding:6px;background:#f3f3f3;text-align:left\">' + s + '</th>';\nconst td = s => '<td style=\"border:1px solid #ccc;padding:6px\">' + s + '</td>';\nlet html = '<p>Top ' + rows.length + ' new Summer 2027 software engineering internships.</p><table style=\"border-collapse:collapse;font-family:Arial,sans-serif;font-size:13px\"><tr>' +\n  th('Rank') + th('Company') + th('Title') + th('Location') + th('Apply') + th('Cover letter') + '</tr>';\nfor (const r of rows) {\n  html += '<tr>' + td(esc(r.rank)) + td(esc(r.company)) + td(esc(r.title)) + td(esc(r.location)) +\n    td(link(r.apply_url, 'Apply')) + td(link(r.cover_letter_link, 'Doc') + ' ' + link(r.cover_letter_pdf_link, 'PDF')) + '</tr>';\n}\nhtml += '</table>';\nconst date = new Date().toLocaleDateString('en-CA', { timeZone: 'Europe/London' });\nreturn [{ json: { subject: 'Top 20 internships - ' + date, html } }];"
+      },
+      "id": "16d8f628-e0a5-4adf-954d-a7528842bf82",
+      "name": "Build digest email",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2400,
+        1536
+      ]
+    },
+    {
+      "parameters": {
+        "sendTo": "hn2326@nyu.edu",
+        "subject": "={{ $json.subject }}",
+        "message": "={{ $json.html }}",
+        "options": {
+          "appendAttribution": false
+        }
+      },
+      "id": "2a89fca5-df36-4995-9432-ee694d44d579",
+      "name": "Email top 20",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.2,
+      "position": [
+        2560,
+        1536
+      ],
+      "webhookId": "ce3689cf-bc65-4583-9fc4-b8db62c1b718",
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "kcY0KeXMLc8Kns8v",
+          "name": "Gmail account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "sendTo": "hn2326@nyu.edu",
+        "subject": "Internship search alert - no jobs returned",
+        "message": "={{ \"Apify returned 0 LinkedIn jobs today or the run failed.\" + ($json.firstError ? \" Error: \" + $json.firstError : \"\") }}",
+        "options": {
+          "appendAttribution": false
+        }
+      },
+      "id": "c46305b7-ecfc-44f2-960b-d1112f7f9efb",
+      "name": "Alert: no jobs or Apify failed",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.2,
+      "position": [
+        848,
+        1296
+      ],
+      "webhookId": "897f47ff-77e3-4d38-aa54-1f5beeaf6cce",
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "kcY0KeXMLc8Kns8v",
+          "name": "Gmail account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "content": "## #4. Job Search & Tailoring\nDaily 12:00 London: scrape LinkedIn internships (Apify), skip jobs already in the tracker, rank by company and location, write cover letters, log as TO APPLY in the tracker and email the top 20.",
+        "height": 752,
+        "width": 3152,
+        "color": 7
+      },
+      "id": "5c0d5990-bfd0-4957-8464-0d1a5d6b2cca",
+      "name": "Sticky Note4",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -368,
+        992
+      ]
+    }
+  ],
+  "connections": {
+    "Every day 12:00 London": {
+      "main": [
+        [
+          {
+            "node": "Build search URLs",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build search URLs": {
+      "main": [
+        [
+          {
+            "node": "Apify LinkedIn Jobs scrape",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Apify LinkedIn Jobs scrape": {
+      "main": [
+        [
+          {
+            "node": "Count scraped jobs",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Count scraped jobs": {
+      "main": [
+        [
+          {
+            "node": "Apify returned jobs?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Apify returned jobs?": {
+      "main": [
+        [
+          {
+            "node": "Read tracked jobs",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Alert: no jobs or Apify failed",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read tracked jobs": {
+      "main": [
+        [
+          {
+            "node": "Clean and dedupe",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Clean and dedupe": {
+      "main": [
+        [
+          {
+            "node": "Filter relevant internships",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Filter relevant internships": {
+      "main": [
+        [
+          {
+            "node": "Score and keep top 20",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Score and keep top 20": {
+      "main": [
+        [
+          {
+            "node": "Create date folder",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Create date folder": {
+      "main": [
+        [
+          {
+            "node": "Prepare cover letter prompts",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare cover letter prompts": {
+      "main": [
+        [
+          {
+            "node": "AI write cover letter",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "AI write cover letter": {
+      "main": [
+        [
+          {
+            "node": "Compose letter document",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Compose letter document": {
+      "main": [
+        [
+          {
+            "node": "Create cover letter doc",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Create cover letter doc": {
+      "main": [
+        [
+          {
+            "node": "Write letter into doc",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Write letter into doc": {
+      "main": [
+        [
+          {
+            "node": "Export letter as PDF",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Export letter as PDF": {
+      "main": [
+        [
+          {
+            "node": "Save PDF to date folder",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Save PDF to date folder": {
+      "main": [
+        [
+          {
+            "node": "Build tracker rows",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build tracker rows": {
+      "main": [
+        [
+          {
+            "node": "Log to tracker as TO APPLY",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Log to tracker as TO APPLY": {
+      "main": [
+        [
+          {
+            "node": "Build digest email",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build digest email": {
+      "main": [
+        [
+          {
+            "node": "Email top 20",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "pinData": {},
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "92ee3eb2680dc607f57568fb495abdc29c16e340571b8b0abff96867cc45fde7"
+  }
+}
